@@ -1,5 +1,10 @@
 # ShopHero – Real-Time Order Guardrails
 
+High-Level Architecture
+
+<img width="3805" height="2430" alt="ShopHero drawio" src="https://github.com/user-attachments/assets/cdb3eb65-9a38-41b1-a0cf-27fdcce591b0" />
+
+
 ## 1. What is this platform?
 
 A real-time data processing pipeline built with **Spring Boot**, **Apache Kafka**, **Apache Flink**, **Kafka Connect**, **MinIO**, **Postgres**, and **MirrorMaker 2**. This project demonstrates how to ingest, validate, enrich, store, and replicate data across clusters using modern event-driven architecture patterns.
