@@ -1,0 +1,272 @@
+services:
+
+  kafka-east:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka-east
+    ports:
+      - "29092:29092"   # PLAINTEXT (for debugging / tools)
+      - "29094:29094"   # SASL_PLAINTEXT for secured clients
+    volumes:
+      - ./kafka/jaas.conf:/etc/kafka/jaas.conf:ro
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka-east:29093"
+
+      # --- Listeners ---
+      KAFKA_LISTENERS: >-
+        PLAINTEXT://0.0.0.0:29092,
+        CONTROLLER://0.0.0.0:29093,
+        SASL_PLAINTEXT://0.0.0.0:29094
+      KAFKA_ADVERTISED_LISTENERS: >-
+        PLAINTEXT://kafka-east:29092,
+        SASL_PLAINTEXT://localhost:29094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: >-
+        PLAINTEXT:PLAINTEXT,
+        CONTROLLER:PLAINTEXT,
+        SASL_PLAINTEXT:SASL_PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+
+      # --- SASL PLAIN ---
+      KAFKA_SASL_ENABLED_MECHANISMS: "PLAIN"
+      KAFKA_LISTENER_NAME_SASL_PLAINTEXT_SASL_ENABLED_MECHANISMS: "PLAIN"
+
+      # Authorizer + ACLs
+      KAFKA_AUTHORIZER_CLASS_NAME: "org.apache.kafka.metadata.authorizer.StandardAuthorizer"
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+      KAFKA_SUPER_USERS: "User:admin;User:ANONYMOUS"
+
+      # JAAS file
+      KAFKA_OPTS: "-Djava.security.auth.login.config=/etc/kafka/jaas.conf"
+
+      # Single-broker dev setup
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # Schema Registry (east)
+  # -------------------------
+  schema-registry-east:
+    image: confluentinc/cp-schema-registry:7.6.0
+    container_name: schema-registry-east
+    depends_on:
+      - kafka-east
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: "schema-registry-east"
+      SCHEMA_REGISTRY_LISTENERS: "http://0.0.0.0:8081"
+      # use internal PLAINTEXT listener
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: "PLAINTEXT://kafka-east:29092"
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # Kafka Connect (east)
+  # -------------------------
+  connect-east:
+    image: confluentinc/cp-kafka-connect:7.6.0
+    container_name: connect-east
+    depends_on:
+      - kafka-east
+      - schema-registry-east
+    ports:
+      - "8083:8083"
+    environment:
+      # ⬇️ use SASL listener now
+      CONNECT_BOOTSTRAP_SERVERS: "kafka-east:29092"
+
+      # 🔐 SASL/PLAIN for worker → Kafka
+      CONNECT_SECURITY_PROTOCOL: "PLAINTEXT"
+      CONNECT_SASL_MECHANISM: "PLAIN"
+      CONNECT_SASL_JAAS_CONFIG: >
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+        username="connect"
+        password="connect-secret";
+
+      CONNECT_REST_PORT: 8083
+      CONNECT_REST_ADVERTISED_HOST_NAME: "connect-east"
+
+      CONNECT_GROUP_ID: "connect-east"
+      CONNECT_CONFIG_STORAGE_TOPIC: "connect-configs"
+      CONNECT_OFFSET_STORAGE_TOPIC: "connect-offsets"
+      CONNECT_STATUS_STORAGE_TOPIC: "connect-status"
+
+      CONNECT_KEY_CONVERTER: "io.confluent.connect.avro.AvroConverter"
+      CONNECT_VALUE_CONVERTER: "io.confluent.connect.avro.AvroConverter"
+      CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL: "http://schema-registry-east:8081"
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: "http://schema-registry-east:8081"
+
+      CONNECT_INTERNAL_KEY_CONVERTER: "org.apache.kafka.connect.json.JsonConverter"
+      CONNECT_INTERNAL_VALUE_CONVERTER: "org.apache.kafka.connect.json.JsonConverter"
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+
+      CONNECT_PLUGIN_PATH: "/usr/share/java,/etc/kafka-connect/jars"
+    volumes:
+      - ./connect/plugins:/etc/kafka-connect/jars
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # Postgres (products reference)
+  # -------------------------
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_USER: shophero
+      POSTGRES_PASSWORD: shophero
+      POSTGRES_DB: shophero
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # MinIO (S3-compatible storage)
+  # -------------------------
+  minio:
+    image: minio/minio
+    container_name: minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console
+    volumes:
+      - minio-data:/data
+    networks:
+      - shophero-net
+
+  control-center:
+    image: confluentinc/cp-enterprise-control-center:7.6.0
+    container_name: control-center
+    depends_on:
+      - kafka-east
+      - schema-registry-east
+      - connect-east
+    ports:
+      - "9021:9021"
+    environment:
+      # Single-cluster setup (east)
+      CONTROL_CENTER_BOOTSTRAP_SERVERS: "kafka-east:29092"
+      CONTROL_CENTER_SCHEMA_REGISTRY_URL: "http://schema-registry-east:8081"
+
+      CONTROL_CENTER_CONNECT_DEFAULT_CLUSTER: "http://connect-east:8083"
+      CONTROL_CENTER_CONNECT_CLUSTER: "http://connect-east:8083"
+      CONTROL_CENTER_CONNECT_HEALTHCHECK_ENDPOINT: "/connectors"
+      CONFLUENT_METRICS_TOPIC_REPLICATION: "1"
+
+      # Internal topics – single broker demo
+      CONTROL_CENTER_REPLICATION_FACTOR: "1"
+      CONTROL_CENTER_INTERNAL_TOPICS_PARTITIONS: "1"
+      CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_PARTITIONS: "1"
+      CONTROL_CENTER_COMMAND_TOPIC_PARTITIONS: "1"
+      CONTROL_CENTER_METRICS_TOPIC_PARTITIONS: "1"
+
+      PORT: "9021"
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # Flink cluster (JobManager + TaskManager)
+  # -------------------------
+  flink-jobmanager:
+    image: flink:1.18.1-scala_2.12-java17
+    container_name: flink-jobmanager
+    ports:
+      - "8082:8081"
+    command: jobmanager
+    environment:
+      - JOB_MANAGER_RPC_ADDRESS=flink-jobmanager
+    networks:
+      - shophero-net
+    depends_on:
+      - kafka-east
+
+  flink-taskmanager:
+    image: flink:1.18.1-scala_2.12-java17
+    container_name: flink-taskmanager
+    command: taskmanager
+    environment:
+      - JOB_MANAGER_RPC_ADDRESS=flink-jobmanager
+    networks:
+      - shophero-net
+    depends_on:
+      - flink-jobmanager
+
+  # -------------------------
+  # Kafka (west) in KRaft mode (PLAINTEXT only)
+  # -------------------------
+  kafka-west:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka-west
+    ports:
+      - "39092:29092"   # expose west broker on host (for cli / testing)
+    environment:
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "2@kafka-west:29093"
+
+      # --- Listeners (PLAINTEXT only for west) ---
+      KAFKA_LISTENERS: >-
+        PLAINTEXT://0.0.0.0:29092,
+        CONTROLLER://0.0.0.0:29093
+      KAFKA_ADVERTISED_LISTENERS: >-
+        PLAINTEXT://kafka-west:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: >-
+        PLAINTEXT:PLAINTEXT,
+        CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+
+      # Single-broker dev setup
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+      # Different cluster ID than east
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qj"
+    networks:
+      - shophero-net
+
+  # -------------------------
+  # MirrorMaker 2: east -> west
+  # -------------------------
+  mm2-east-to-west:
+    image: confluentinc/cp-kafka-connect:7.6.0
+    container_name: mm2-east-to-west
+    depends_on:
+      - kafka-east
+      - kafka-west
+    networks:
+      - shophero-net
+    volumes:
+      - ./mm2/mm2-east-to-west.properties:/etc/kafka/mm2-east-to-west.properties:ro
+    command:
+      - bash
+      - -c
+      - |
+        connect-mirror-maker /etc/kafka/mm2-east-to-west.properties
+
+networks:
+  shophero-net:
+
+volumes:
+  minio-data:

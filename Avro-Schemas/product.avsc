@@ -1,0 +1,28 @@
+{
+  "type": "record",
+  "name": "Product",
+  "namespace": "com.shophero.avro",
+  "fields": [
+    {
+      "name": "product_id",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "name": "category",
+      "type": "string"
+    },
+    {
+      "name": "base_price",
+      "type": "double"
+    },
+    {
+      "name": "active",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

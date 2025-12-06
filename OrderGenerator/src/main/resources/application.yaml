@@ -1,0 +1,22 @@
+
+server:
+  port: 8080
+
+spring:
+  kafka:
+    bootstrap-servers: localhost:29094
+
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+
+    properties:
+      schema.registry.url: http://localhost:8081
+
+      security.protocol: SASL_PLAINTEXT
+      sasl.mechanism: PLAIN
+      sasl.jaas.config: >
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+        username="producer"
+        password="producer-secret";
+

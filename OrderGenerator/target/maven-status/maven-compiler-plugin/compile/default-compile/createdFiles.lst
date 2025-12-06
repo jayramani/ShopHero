@@ -1,0 +1,10 @@
+com/shophero/avro/Product$Builder.class
+com/shophero/avro/EnrichedOrder.class
+com/shophero/ordergenerator/controller/OrderController.class
+com/shophero/avro/EnrichedOrder$Builder.class
+com/shophero/avro/DltOrder$Builder.class
+com/shophero/avro/DltOrder.class
+com/shophero/avro/Order.class
+com/shophero/avro/Order$Builder.class
+com/shophero/ordergenerator/OrderGeneratorApplication.class
+com/shophero/avro/Product.class

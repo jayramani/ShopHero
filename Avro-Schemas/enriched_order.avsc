@@ -1,0 +1,56 @@
+{
+  "type": "record",
+  "name": "EnrichedOrder",
+  "namespace": "com.shophero.avro",
+  "doc": "Validated and enriched customer order with product details.",
+  "fields": [
+    {
+      "name": "order_id",
+      "type": "string"
+    },
+    {
+      "name": "customer_id",
+      "type": "string"
+    },
+    {
+      "name": "product_id",
+      "type": "string"
+    },
+    {
+      "name": "quantity",
+      "type": "int"
+    },
+    {
+      "name": "price",
+      "type": "double"
+    },
+    {
+      "name": "currency",
+      "type": "string"
+    },
+    {
+      "name": "order_ts",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    },
+    {
+      "name": "product_name",
+      "type": "string"
+    },
+    {
+      "name": "product_category",
+      "type": "string"
+    },
+    {
+      "name": "product_base_price",
+      "type": "double"
+    },
+    {
+      "name": "product_active",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}
